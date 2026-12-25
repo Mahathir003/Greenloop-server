@@ -1,4 +1,4 @@
-import express from "express";
+import express, { Request, Response } from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import { env, getAllowedOrigins } from "./config/env.js";
@@ -16,7 +16,9 @@ import uploadRoutes from "./routes/upload.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import notificationRoutes from "./routes/notification.routes.js";
 
-async function bootstrap() {
+let appPromise: Promise<express.Express> | null = null;
+
+async function createApp(): Promise<express.Express> {
   const { db, client } = await connectDatabase();
   const auth = initAuth(db, client);
 
@@ -28,10 +30,12 @@ async function bootstrap() {
       origin: (origin, callback) => {
         // Allow server-to-server / curl / webhook requests with no Origin header
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin.replace(/\/$/, ""))) {
+        const normalized = origin.replace(/\/$/, "");
+        if (allowedOrigins.includes(normalized)) {
           return callback(null, true);
         }
-        return callback(new Error(`CORS blocked for origin: ${origin}`));
+        console.warn(`CORS blocked origin: ${origin} (allowed: ${allowedOrigins.join(", ")})`);
+        return callback(null, false);
       },
       credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -88,13 +92,37 @@ async function bootstrap() {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  app.listen(env.PORT, () => {
-    console.log(`GreenLoop backend running at http://localhost:${env.PORT}`);
-    console.log(`Allowed frontend origins: ${allowedOrigins.join(", ")}`);
-  });
+  return app;
 }
 
-bootstrap().catch((err) => {
-  console.error("Failed to start GreenLoop server:", err);
-  process.exit(1);
-});
+function getApp(): Promise<express.Express> {
+  if (!appPromise) {
+    appPromise = createApp().catch((err) => {
+      // Allow retry on next request if initial cold-start failed
+      appPromise = null;
+      throw err;
+    });
+  }
+  return appPromise;
+}
+
+// Vercel Serverless Function entrypoint
+export default async function handler(req: Request, res: Response) {
+  const app = await getApp();
+  return app(req, res);
+}
+
+// Local standalone server (skipped when running on Vercel)
+if (!process.env.VERCEL) {
+  getApp()
+    .then((app) => {
+      app.listen(env.PORT, () => {
+        console.log(`GreenLoop backend running at http://localhost:${env.PORT}`);
+        console.log(`Allowed frontend origins: ${getAllowedOrigins().join(", ")}`);
+      });
+    })
+    .catch((err) => {
+      console.error("Failed to start GreenLoop server:", err);
+      process.exit(1);
+    });
+}
