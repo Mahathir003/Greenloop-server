@@ -67,7 +67,8 @@ function createBetterAuth(db: Db, client: MongoClient) {
     },
     advanced: {
       defaultCookieAttributes: {
-        sameSite: env.NODE_ENV === "production" ? "none" : "lax",
+        // First-party cookie via Next.js /api/auth proxy works in Firefox, Safari & Chrome
+        sameSite: "lax",
         secure: env.NODE_ENV === "production",
         httpOnly: true,
       },
