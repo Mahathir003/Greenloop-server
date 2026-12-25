@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { jwt } from "better-auth/plugins";
 import { Db, MongoClient } from "mongodb";
-import { env, getAllowedOrigins } from "./env.js";
+import { env, getAllowedOrigins, getPrimaryFrontendUrl } from "./env.js";
 
 let authInstance: ReturnType<typeof createBetterAuth> | null = null;
 
@@ -20,6 +20,13 @@ function createBetterAuth(db: Db, client: MongoClient) {
     baseURL: env.BETTER_AUTH_URL,
     trustedOrigins: getAllowedOrigins(),
     database: mongodbAdapter(db, { client }),
+    onAPIError: {
+      errorURL: `${getPrimaryFrontendUrl()}/login`,
+    },
+    account: {
+      storeStateStrategy: "database",
+      skipStateCookieCheck: true,
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,
